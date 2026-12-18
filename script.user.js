@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Enhancer
 // @namespace    http://tampermonkey.net/
-// @version      2026-12-02
+// @version      2026-12-18
 // @description  Removes age restrictions and ads from feed
 // @author       You
 // @match        https://x.com/*
@@ -42,7 +42,13 @@
         }
 
         if (data.user_result_by_screen_name) {
-            return data.user_result_by_screen_name?.result?.profile_user_originals_timeline?.timeline;
+            if (data.user_result_by_screen_name.result?.profile_user_originals_timeline) {
+                return data.user_result_by_screen_name?.result?.profile_user_originals_timeline?.timeline;
+            }
+
+            if (data.user_result_by_screen_name.result?.profile_user_replies_timeline) {
+                return data.user_result_by_screen_name.result?.profile_user_replies_timeline.timeline;
+            }
         }
 
         return null;
@@ -74,7 +80,7 @@
                 continue;
             }
 
-            const content = item.content;
+            const content = item.content ?? item.itemContent;
             if (!content) {
                 continue;
             }
@@ -83,6 +89,14 @@
                 removeAgeRestrictions(content.tweet_results.result);
             }
         }
+    }
+
+    function getTweetContent(entry) {
+        if (entry.itemContent) {
+            return entry.itemContent;
+        }
+
+        return entry.content;
     }
 
     function applyFilter(json) {
@@ -112,7 +126,7 @@
                 const entry = instructions[j].entry;
                 if (entry) {
                     if (entry.entry_id.startsWith('tweet-')) {
-                        removeAgeRestrictions(entry.content.content.tweet_results.result);
+                        removeAgeRestrictions(getTweetContent(entry.content).tweet_results.result);
                     }
                 }
 
@@ -121,10 +135,13 @@
 
             instructions[j].entries = entries.filter((entry) => {
                 if (entry.entry_id.startsWith('tweet-')) {
-                    removeAgeRestrictions(entry.content.content.tweet_results.result);
+                    removeAgeRestrictions(getTweetContent(entry.content).tweet_results.result);
                 }
 
-                if (entry.entry_id.startsWith('profile-originals-conversation') || entry.entry_id.startsWith('conversationthread-')) {
+                if (entry.entry_id.startsWith('profile-originals-conversation') ||
+                    entry.entry_id.startsWith('conversationthread-') ||
+                    entry.entry_id.startsWith('profile-conversation-')
+                ) {
                     processConversations(entry.content);
                 }
 
@@ -178,8 +195,8 @@
             return new Response();
         }
 
-        const filtering = 
-            url.endsWith('/HomeTimeline') || 
+        const filtering =
+            url.endsWith('/HomeTimeline') ||
             url.includes('/BookmarkTimeline') ||
             url.includes('/TweetResultByRestId') ||
             url.includes('/TweetDetail') ||
